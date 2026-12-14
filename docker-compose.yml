@@ -1,0 +1,49 @@
+# Runs PostgreSQL, Redis, the API and a test receiver.
+#   docker compose up --build
+# API: http://localhost:3000 · docs: http://localhost:3000/docs · receiver inside the network: http://receiver:4000/webhooks
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: webhooks
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  migrate:
+    # The build stage still has the Prisma CLI.
+    build: { context: ., target: build }
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/webhooks
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/webhooks
+      REDIS_URL: redis://redis:6379
+      RETRY_BASE_MS: "2000"
+      # Lets endpoints point at the receiver container. Leave off in production.
+      ALLOW_PRIVATE_URLS: "true"
+      ALLOW_INSECURE_URLS: "true"
+    ports: ["3000:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+
+  receiver:
+    image: node:22-alpine
+    working_dir: /app
+    volumes: ["./scripts:/app/scripts:ro"]
+    command: ["node", "scripts/receiver.mjs"]
+    environment:
+      FAIL_FIRST: "1"
