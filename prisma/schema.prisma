@@ -1,0 +1,76 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Project {
+  id         String     @id @default(cuid())
+  name       String
+  apiKeyHash String     @unique
+  apiKeyHint String
+  createdAt  DateTime   @default(now())
+  endpoints  Endpoint[]
+  events     Event[]
+}
+
+model Endpoint {
+  id          String     @id @default(cuid())
+  projectId   String
+  project     Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  url         String
+  description String?
+  eventTypes  String[]
+  secret      String
+  enabled     Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  deliveries  Delivery[]
+
+  @@index([projectId])
+}
+
+model Event {
+  id             String     @id @default(cuid())
+  projectId      String
+  project        Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type           String
+  payload        Json
+  idempotencyKey String?
+  createdAt      DateTime   @default(now())
+  deliveries     Delivery[]
+
+  @@unique([projectId, idempotencyKey])
+  @@index([projectId, createdAt])
+}
+
+enum DeliveryStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  DEAD
+}
+
+model Delivery {
+  id             String         @id @default(cuid())
+  eventId        String
+  event          Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  endpointId     String
+  endpoint       Endpoint       @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  status         DeliveryStatus @default(PENDING)
+  attempts       Int            @default(0)
+  lastStatusCode Int?
+  lastError      String?
+  lastAttemptAt  DateTime?
+  nextAttemptAt  DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime       @default(now())
+
+  @@index([endpointId, status])
+  @@index([eventId])
+}
